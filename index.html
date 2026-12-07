@@ -1,0 +1,111 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Board">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#f6f4ee"><title>Board</title>
+<style>
+:root{--bg:#f6f4ee;--ink:#23262b;--dim:#6b7078;--line:#d9d5c8;--ok:#2f8f5b;--late:#d6453d;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1d2023;--ink:#eceae3;--dim:#9aa0a6;--line:#383c41;color-scheme:dark}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.35 -apple-system,system-ui,sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+main{flex:1;min-height:0;position:relative}
+section{position:absolute;inset:0;display:none}section.on{display:block}
+nav{display:flex;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:14px;font:600 16px inherit;background:none;border:0;color:var(--dim)}nav button.on{color:var(--ink);box-shadow:inset 0 3px var(--ink)}
+button{font:inherit;color:inherit}
+#today{overflow:auto;padding:16px}
+h2{font:700 15px/1 -apple-system,sans-serif;color:var(--dim);margin:20px 0 8px}
+.it{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.ck{width:30px;height:30px;border-radius:50%;border:2.5px solid var(--ink);background:none;flex:none;position:relative}
+.done .ck{background:var(--ok);border-color:var(--ok)}.done .ck:after{content:"";position:absolute;left:9px;top:3px;width:7px;height:14px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.nm{flex:1}.tm{color:var(--dim);font-size:14px}.late .tm{color:var(--late);font-weight:600}
+.done .nm{text-decoration:line-through;text-decoration-thickness:2px;color:var(--dim)}
+.it img{width:38px;height:38px;border-radius:6px;object-fit:cover}
+.sk{background:none;border:0;color:var(--dim);font-size:13px;text-decoration:underline}
+.ed{margin:20px 0;padding:10px 14px;border:1px solid var(--line);background:none;border-radius:8px}
+#board{touch-action:none;overflow:hidden;background-image:radial-gradient(var(--line) 1.5px,transparent 1.5px);background-size:32px 32px}
+#world{position:absolute;left:0;top:0}
+.note{position:absolute;width:190px;min-height:110px;border-radius:4px;box-shadow:0 2px 6px #0003;color:#23262b}
+.nh{display:flex;gap:6px;align-items:center;padding:4px 6px;cursor:grab;touch-action:none;background:#0000001a}
+.nh button{background:none;border:0;font-size:18px;padding:2px 6px}.nh .sp{flex:1}
+.nt{padding:8px 10px 12px;outline:0;white-space:pre-wrap;min-height:70px;font:18px/1.3 "Bradley Hand","Marker Felt",cursive}
+#add{position:absolute;right:16px;bottom:16px;border:0;border-radius:28px;padding:14px 20px;background:var(--ink);color:var(--bg);font-weight:600}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:min(92vw,420px)}
+dialog label{display:block;margin:10px 0 4px;font-size:14px;color:var(--dim)}
+dialog input[type=text],dialog select{width:100%;padding:10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink)}
+.dy label{display:inline-block;margin:0 8px 0 0;color:var(--ink)}
+.row{display:flex;gap:8px;margin-top:16px}.row button{flex:1;padding:10px;border-radius:8px;border:1px solid var(--line);background:none}
+</style></head><body>
+<main>
+<section id="today" class="on"><div id="list"></div><button class="ed" id="edit">Edit routines</button></section>
+<section id="board"><div id="world"></div><button id="add">+ Note</button></section>
+</main>
+<nav><button class="on" data-t="today">Today</button><button data-t="board">Board</button></nav>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<dialog id="dlg"><div id="dbody"></div></dialog>
+<script>
+const $=s=>document.querySelector(s),K='planner1',P='planner1p',DAYS=['Su','Mo','Tu','We','Th','Fr','Sa'];
+const al=[0,1,2,3,4,5,6];
+const seed=[{id:1,name:'Brush teeth',times:['08:00','20:00'],days:al,photo:'all'},{id:2,name:'Take meds',times:['10:00'],days:al,photo:'all'},{id:3,name:'Shower + wash face',times:['18:00'],days:al,photo:'all'},{id:4,name:'Feed cat',times:['08:00','12:00','16:00','20:00'],days:al,photo:'first'}];
+const ld=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+let S=ld(K)||{routines:seed,done:{},notes:[],v:{x:0,y:0},n:10},PH=ld(P)||{};
+const pad=n=>String(n).padStart(2,'0'),ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S));localStorage.setItem(P,JSON.stringify(PH))}catch(e){prune(3);alert('Storage was full. Older photos were removed.')}};
+function prune(days){const c=new Date();c.setDate(c.getDate()-days);const cut=ds(c);for(const k in PH)if(k.slice(0,10)<cut)delete PH[k]}
+prune(14);
+function occ(d){const out=[];for(const r of S.routines)if(r.days.includes(d.getDay()))r.times.forEach((t,i)=>out.push({k:ds(d)+'|'+r.id+'|'+t,r,t,i,d:ds(d)}));return out}
+function need(o){return o.r.photo=='all'||(o.r.photo=='first'&&o.i==0)}
+const fmt=t=>{let[h,m]=t.split(':').map(Number);return(h%12||12)+':'+pad(m)+(h<12?' am':' pm')};
+function renderToday(){
+ const now=new Date(),td=ds(now);let items=[];
+ for(let b=14;b>=1;b--){const d=new Date();d.setDate(d.getDate()-b);occ(d).forEach(o=>{if(!S.done[o.k])items.push({...o,late:1})})}
+ const today=occ(now).sort((a,b)=>a.t<b.t?-1:1);
+ const row=o=>{const dn=S.done[o.k];return `<div class="it${dn?' done':''}${o.late?' late':''}"><button class="ck" data-k="${o.k}" aria-label="Check off ${o.r.name}"></button><div class="nm">${o.r.name}<div class="tm">${o.late?new Date(o.d+'T00:00').toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+' · ':''}${fmt(o.t)}</div></div>${PH[o.k]?`<img src="${PH[o.k]}" alt="">`:''}${!dn&&need(o)?`<button class="sk" data-s="${o.k}">no photo</button>`:''}</div>`};
+ $('#list').innerHTML=(items.length?'<h2>Still not done</h2>'+items.map(row).join(''):'')+'<h2>Today</h2>'+(today.length?today.map(row).join(''):'<p class="tm">Nothing scheduled today.</p>');
+ window.O={};[...items,...today].forEach(o=>O[o.k]=o);
+}
+let pend=null;
+$('#list').onclick=e=>{
+ const c=e.target.closest('.ck'),s=e.target.closest('.sk');
+ if(s){if(confirm('Check this off without a photo?')){S.done[s.dataset.s]=Date.now();save();renderToday()}return}
+ if(!c)return;const k=c.dataset.k,o=O[k];
+ if(S.done[k]){if(confirm('Mark "'+o.r.name+'" as not done?')){delete S.done[k];delete PH[k];save();renderToday()}return}
+ if(need(o)){pend=k;$('#cam').click()}else{S.done[k]=Date.now();save();renderToday()}
+};
+$('#cam').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f||!pend)return;
+ const bm=await createImageBitmap(f),w=240,h=Math.round(bm.height*w/bm.width),cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.getContext('2d').drawImage(bm,0,0,w,h);
+ PH[pend]=cv.toDataURL('image/jpeg',.55);S.done[pend]=Date.now();pend=null;save();renderToday()
+};
+// routine editor
+$('#edit').onclick=()=>listR();
+function listR(){$('#dbody').innerHTML='<h3>Routines</h3>'+S.routines.map(r=>`<div class="it"><div class="nm">${r.name}<div class="tm">${r.times.map(fmt).join(', ')}</div></div><button class="sk" data-e="${r.id}">edit</button></div>`).join('')+'<div class="row"><button id="nr">Add routine</button><button id="cl">Close</button></div>';$('#dlg').showModal();
+ $('#cl').onclick=()=>$('#dlg').close();$('#nr').onclick=()=>formR({id:Date.now(),name:'',times:['09:00'],days:al.slice(),photo:'none'});
+ $('#dbody').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>formR(S.routines.find(r=>r.id==b.dataset.e)))}
+function formR(r){
+ $('#dbody').innerHTML=`<label>Name</label><input type="text" id="fn" value="${r.name}"><label>Times (24-hour, comma separated, e.g. 08:00, 20:00)</label><input type="text" id="ft" value="${r.times.join(', ')}"><label>Days</label><div class="dy">${DAYS.map((n,i)=>`<label><input type="checkbox" value="${i}"${r.days.includes(i)?' checked':''}> ${n}</label>`).join('')}</div><label>Photo required</label><select id="fp"><option value="all">Every time</option><option value="first">First time each day only</option><option value="none">Never</option></select><div class="row"><button id="sv">Save</button>${S.routines.includes(r)?'<button id="dl">Delete</button>':''}<button id="bk">Back</button></div>`;
+ $('#fp').value=r.photo;$('#bk').onclick=listR;
+ $('#sv').onclick=()=>{const t=$('#ft').value.split(',').map(x=>x.trim()).filter(x=>/^\d{1,2}:\d{2}$/.test(x)).map(x=>pad(+x.split(':')[0])+':'+x.split(':')[1]).sort();
+  const d=[...$('#dbody').querySelectorAll('.dy input:checked')].map(x=>+x.value);if(!$('#fn').value.trim()||!t.length||!d.length){alert('Add a name, at least one valid time like 08:00, and at least one day.');return}
+  Object.assign(r,{name:$('#fn').value.trim(),times:t,days:d,photo:$('#fp').value});if(!S.routines.includes(r))S.routines.push(r);save();renderToday();listR()};
+ const dl=$('#dl');if(dl)dl.onclick=()=>{if(confirm('Delete "'+r.name+'"?')){S.routines=S.routines.filter(x=>x!==r);save();renderToday();listR()}}}
+// board
+const W=$('#world'),B=$('#board'),COL=['#fff3a8','#ffc9c9','#c5e3ff','#c8f0c8','#e6d3ff'],EM=['','⭐','❗','💊','🐱','🪥','🚿','📞','🛒'];
+const pos=()=>{W.style.transform=`translate(${S.v.x}px,${S.v.y}px)`;B.style.backgroundPosition=`${S.v.x}px ${S.v.y}px`};
+function renderBoard(){W.innerHTML='';S.notes.forEach(n=>{const d=document.createElement('div');d.className='note';d.style.cssText=`left:${n.x}px;top:${n.y}px;background:${COL[n.c]}`;
+ d.innerHTML=`<div class="nh"><button data-a="e">${EM[n.e]||'＋'}</button><button data-a="c">🎨</button><span class="sp"></span><button data-a="x" aria-label="Delete note">✕</button></div><div class="nt" contenteditable="true" role="textbox"></div>`;
+ const t=d.querySelector('.nt');t.textContent=n.t;t.oninput=()=>{n.t=t.innerText;save()};
+ d.querySelector('.nh').onclick=e=>{const a=e.target.dataset.a;if(a=='e')n.e=(n.e+1)%EM.length;if(a=='c')n.c=(n.c+1)%COL.length;if(a=='x'&&confirm('Delete this note?'))S.notes=S.notes.filter(x=>x!==n);if(a){save();renderBoard()}};
+ drag(d.querySelector('.nh'),(dx,dy)=>{n.x+=dx;n.y+=dy;d.style.left=n.x+'px';d.style.top=n.y+'px'});W.appendChild(d)});pos()}
+function drag(el,fn){let lx,ly,on=0;el.addEventListener('pointerdown',e=>{if(e.target.tagName=='BUTTON')return;on=1;lx=e.clientX;ly=e.clientY;el.setPointerCapture(e.pointerId);e.stopPropagation()});
+ el.addEventListener('pointermove',e=>{if(!on)return;fn(e.clientX-lx,e.clientY-ly);lx=e.clientX;ly=e.clientY});
+ const up=()=>{if(on){on=0;save()}};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up)}
+drag(B,(dx,dy)=>{S.v.x+=dx;S.v.y+=dy;pos()});
+$('#add').onclick=()=>{S.notes.push({id:S.n++,x:Math.round(-S.v.x+40+Math.random()*60),y:Math.round(-S.v.y+60+Math.random()*60),c:0,e:0,t:''});save();renderBoard()};
+// tabs
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on');if(b.dataset.t=='today')renderToday()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderToday()});
+renderToday();renderBoard();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
